@@ -52,6 +52,7 @@ partition
 | `poly` | Voix maximum (24 par défaut). Au-delà, la plus ancienne s’éteint en 6 ms. |
 | `choke` | Les voix du même nom se coupent entre elles (charley ouvert/fermé). |
 | `transpo` | Transposition en demi-tons. |
+| `avec` | Timbre double : `avec: { type: 'synth_lead', vol: 0.1 }` fait jouer les mêmes notes par un deuxième instrument synthétique, avec ses propres réglages. Pourquoi : un vrai piano donne l'attaque et la vie, le synthé donne la tenue et l'identité du morceau. |
 
 ## Instruments prêts à l’emploi
 

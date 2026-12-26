@@ -756,6 +756,8 @@ function NOYAU() {
         // doublure : le timbre synthétique mélangé au vrai instrument (synthe: 0,3 = 30 % du volume)
         const d = I.synthe ?? r.synthe; if (d > 0 && base.classe) out[k].doublure = Object.assign({}, base, I, { vol: (I.vol ?? base.vol ?? 0.5) * d });
       }
+      // timbre double : un deuxième instrument, synthétique, joue les mêmes notes (piano enregistré + lead de synthé), avec ses propres réglages
+      if (I.avec) out[k].doublure = Object.assign({}, PRESETS[I.avec.type], I.avec);
       out[k].famille = I.famille || FAMILLES[type] || 'autres';
       out[k].piste = P.pistes || P.familles ? [P.pistes ? out[k].groupe : '', P.familles ? out[k].famille : ''].filter(Boolean).join('/') : 'tout';
       if (!CLASSES[out[k].classe]) throw new Error('Instrument inconnu : ' + k + ' (type ' + I.type + ')');
@@ -1105,6 +1107,8 @@ class Pupitre {
     const ctx = this.ctx; let ct = null;
     if (ctx.getOutputTimestamp) { const ts = ctx.getOutputTimestamp(); if (ts && ts.contextTime > 0 && ts.performanceTime > 0) ct = ts.contextTime + (perfMs - ts.performanceTime) / 1000; }
     if (ct == null) ct = ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) + (perfMs - performance.now()) / 1000;
+    // on n'entend jamais ce qui n'a pas encore été joué : son suspendu (pause), l'horodatage du navigateur reste figé et l'estimation filerait toute seule
+    if (ct > ctx.currentTime) ct = ctx.currentTime;
     return this._morceau(ct - this.calibrage / 1000 - (this.regie ? this.regie.latence : 0));     // le traitement de la console retarde le son : l'horloge le sait
   }
   position() { return this.tempsA(performance.now()); }

@@ -13,3 +13,9 @@ for (const type of Object.keys(K.PRESETS)) {
     assert.ok(r.info.pic < 1, `pic trop haut : ${r.info.pic.toFixed(2)}`);
   });
 }
+
+test('timbre double (avec) : le deuxième instrument s\'ajoute au premier, avec ses propres réglages', () => {
+  const P = avec => ({ bpm: 120, salle: { niveau: 0 }, instruments: { x: Object.assign({ type: 'piano', vol: 0.3 }, avec ? { avec: { type: 'synth_lead', vol: 0.3 } } : {}) }, sections: { A: { mesures: 1, notes: [['x', 0, 0, 64, 12, 0.9]] } }, forme: ['A'] });
+  const e = r => { let s = 0; for (let i = 24000; i < 48000; i++) s += r.L[i] * r.L[i]; return s; };
+  assert.ok(e(K.rendre(P(true), 'A', 'tout', 48000)) > 1.5 * e(K.rendre(P(false), 'A', 'tout', 48000)));
+});
