@@ -232,13 +232,15 @@ class Banques {
     const B = besoins(P, o), cles = Object.keys(B), table = {}, manquants = [], pauvres = []; let faits = 0;
     const dureeMin = o.dureeMin ?? 0.2, doublure = o.doublure ?? 0.35;
     this.etat.phase = 'instruments';
+    // `garder(banque, programme)` : les instruments posés pour un autre morceau et refusés ici sont retirés de la mémoire (ils restent dans le cache de l'appareil)
+    if (o.garder) for (const k of [...this._poses.keys()]) if (!B[k] && !o.garder(...k.split(':').slice(1).map(Number))) { this.pupitre.banque(k, null); this.etat.jeux--; this.etat.memoire -= this._poses.get(k).mo || 0; this._poses.delete(k); }
     for (const k of cles) {
       o.onProgres && o.onProgres({ phase: 'instruments', faits, total: cles.length, nom: k });
       if (!this._poses.has(k) && !this._ecartes.has(k)) {
         const j = await this.source.jeu(B[k].banque, B[k].programme); await pause();        // on rend la main entre deux instruments : l'écran reste fluide
         if (!j) this._ecartes.set(k, 'absent');
         else if (B[k].banque !== 128 && j.moyenne != null && j.moyenne < dureeMin) this._ecartes.set(k, 'pauvre');
-        else { this.pupitre.banque(k, j); this._poses.set(k, { sourd: j.srMax < 20000 }); this.etat.jeux++; this.etat.memoire += j.ech.reduce((s, e) => s + e.length * 2, 0) / 1048576; }
+        else { this.pupitre.banque(k, j); const mo = j.ech.reduce((s, e) => s + e.length * 2, 0) / 1048576; this._poses.set(k, { sourd: j.srMax < 20000, mo }); this.etat.jeux++; this.etat.memoire += mo; }
       }
       if (this._ecartes.get(k) === 'absent') manquants.push(k); else if (this._ecartes.has(k)) pauvres.push(k);
       if (this._poses.has(k)) for (const t of B[k].types) if (GM[t]) {

@@ -1,5 +1,12 @@
 # Journal
 
+## 1.7.0 — Prises alternées
+- **Prises alternées** : une zone peut porter `tour` et `tours` ; chaque coup de l'instrument prend l'enregistrement suivant. Pourquoi : un même enregistrement répété s'entend tout de suite comme une machine.
+- `prises: n` sur un instrument du joueur : ses notes alternent aussi (une note est fabriquée par prise).
+- `equiper(P, { garder })` : retire de la mémoire les instruments des autres morceaux ; ils restent dans le cache de l'appareil.
+- Correction : `charger()` appelé pendant un autre chargement laissait le premier en attente pour toujours ; il est maintenant rejeté (« remplacé »).
+- Sans ces réglages, le rendu ne change pas.
+
 ## 1.6.0 — Outils de musique électronique
 - **Pompe sur le kick** (`partition.pompage`, instruments marqués `pompe: true`) : la basse, les nappes et les accords s'effacent à chaque kick puis reviennent. C'est le mouvement de la house et de la trance. Les instruments non marqués ne bougent pas.
 - **Options par note** (8e case : `{ de, glisse, clarte, ondule, onduleProf }`) pour les synthés : glissé depuis une autre note (basse acide, 808), filtre plus ou moins ouvert sans toucher au volume (un arpège qui s'ouvre sur 8 mesures), filtre qui ondule à une vitesse donnée (basse wobble).

@@ -613,7 +613,7 @@ function NOYAU() {
       // batterie : la note de la banque est fixée par l'instrument (kick = 36…), 'tom' la choisit d'après la hauteur écrite
       const note = I.note === 'tom' ? (m < 45 ? 41 : m < 50 ? 45 : m < 57 ? 47 : 50) : I.note != null ? I.note : m, nz = clamp(Math.round(note), 0, 127);
       // zones qui couvrent la note et la vélocité ; hors tessiture : la zone la plus proche
-      let dmin = Infinity; const dz = J.zones.map(z => { const d = Math.max(0, z.lo - nz, nz - z.hi) + Math.max(0, z.vlo - v127, v127 - z.vhi) * 0.01; if (d < dmin) dmin = d; return d; });
+      let dmin = Infinity; const dz = J.zones.map(z => { if (z.tours > 1 && z.tour !== (e.tour || 0) % z.tours) return Infinity; const d = Math.max(0, z.lo - nz, nz - z.hi) + Math.max(0, z.vlo - v127, v127 - z.vhi) * 0.01; if (d < dmin) dmin = d; return d; });
       const Z = J.zones.filter((z, i) => dz[i] === dmin), z0 = Z[0];
       const g = (I.vol ?? 0.5) * Math.pow(e.vel, I.courbe ?? 1.4) * (J.gain || 1) * (I.niveau ?? 1), verb = I.verb ?? 0.2, panI = clamp((I.pan || 0) + (I.etale ? (((idx * 0.618034) % 1) - 0.5) * I.etale : 0), -1, 1);
       const des = (this.bz.n() * (I.desaccord ?? 3)) / 1200, hum = 1 + this.bz.n() * 0.04;            // variations naturelles : ±3 cents, ±0,3 dB
@@ -805,12 +805,13 @@ function NOYAU() {
     const L = new Float32Array(N), R = new Float32Array(N), S = new Float32Array(N);
     // pompe : les instruments marqués `pompe: true` sont fabriqués à part, puis creusés à chaque kick du morceau (réglage : partition.pompage)
     const pompe = evts.some(e => INS[e.instr].pompe), Lp = pompe ? new Float32Array(N) : null, Rp = pompe ? new Float32Array(N) : null, Sp = pompe ? new Float32Array(N) : null;
-    const actives = [], parInstr = {}, B = 32; let k = 0, voixMax = 0;
+    const actives = [], parInstr = {}, TOUR = {}, B = 32; let k = 0, voixMax = 0;
     for (let b = 0; b < N; b += B) {
       const end = Math.min(N, b + B);
       while (k < evts.length) {
         const e = evts[k], s0 = Math.round(e.t * sr); if (s0 >= end) break; k++;
-        const I = INS[e.instr], v = new CLASSES[I.classe](I, e, sr, e.i + 1); v.debut = Math.max(b, s0); v.instr = e.instr; v.pompe = !!I.pompe;
+        // prises alternées : chaque coup d'un instrument prend l'enregistrement suivant (zones `tour` / `tours`)
+        e.tour = TOUR[e.instr] = (TOUR[e.instr] ?? (P.prise || 0) - 1) + 1; const I = INS[e.instr], v = new CLASSES[I.classe](I, e, sr, e.i + 1); v.debut = Math.max(b, s0); v.instr = e.instr; v.pompe = !!I.pompe;
         if (I.choke) for (const o of actives) if (o.I.choke === I.choke) o.couper();
         if (v.excl) for (const o of actives) if (o.excl === v.excl && o.I.ech === I.ech) o.couper();      // charley ouvert coupé par le fermé (classe exclusive de la banque)
         const l = parInstr[e.instr] || (parInstr[e.instr] = []); l.push(v); if (l.length > (I.poly ?? 24)) l.shift().couper();
@@ -845,14 +846,14 @@ function NOYAU() {
 
   // Petite partition dense qui sert à mesurer la vitesse de l'appareil
   // Partition d'une seule note (pour les notes du joueur) : même instrument, même salle, queue courte
-  function partitionNote(P, instr, midi, dur, vel) {
+  function partitionNote(P, instr, midi, dur, vel, prise) {
     const salle = Object.assign({ taille: 0.8 }, P.salle);
-    return { bpm: P.bpm || 120, swing: 0.5, humain: 0, graine: 1, salle: P.salle, queue: P.queueNote ?? (0.3 + salle.taille * 0.6),
+    return { bpm: P.bpm || 120, swing: 0.5, humain: 0, graine: 1, prise: prise || 0, salle: P.salle, queue: P.queueNote ?? (0.3 + salle.taille * 0.6),
       instruments: { [instr]: Object.assign({}, P.instruments[instr], { joueur: false, retard: 0, humain: false }) },
       sections: { n: { mesures: 1, sig: [1, 16], notes: [[instr, 0, 0, midi, dur, vel]] } }, forme: ['n'] };
   }
   const velNote = v => Math.max(0.1, Math.round(v * 10) / 10);
-  const cleNote = (instr, midi, dur, vel) => instr + '|' + midi + '|' + (+dur).toFixed(2) + '|' + velNote(vel).toFixed(1);
+  const cleNote = (instr, midi, dur, vel, prise) => instr + '|' + midi + '|' + (+dur).toFixed(2) + '|' + velNote(vel).toFixed(1) + (prise ? '|' + prise : '');
 
   const SONDE = (() => {
     const notes = [];
@@ -917,10 +918,10 @@ class Pupitre {
     let msParSec = null;
     try { msParSec = JSON.parse(localStorage.getItem('pupitre.msParSec')); } catch (e) {}
     if (!msParSec) {
-      msParSec = await new Promise(res => {
+      msParSec = await (this._sondeP = this._sondeP || new Promise(res => {      // deux chargements qui se croisent partagent la même mesure
         const t = { cle: 'sonde', nom: 's', groupe: 'tout', sr, sonde: res }; this._sonde = t;
         const w = this._w[0]; if (w) w.tache = t; this._envoyer(w || null, t, this.K.SONDE);
-      });
+      }));
       try { localStorage.setItem('pupitre.msParSec', JSON.stringify(msParSec)); } catch (e) {}
     }
     this.stats.sondeMsParSec = Math.round(msParSec);
@@ -931,6 +932,8 @@ class Pupitre {
   /** Prépare un morceau. Résout quand la lecture peut aller jusqu'au bout sans attendre. */
   async charger(P, o = {}) {
     this.arreter(0);
+    // un chargement remplacé avant d'être prêt le dit tout de suite : sinon celui qui l'attend resterait bloqué pour toujours
+    if (this._pret) { const p = this._pret; this._pret = null; p.rej(new Error('remplacé')); }
     // avec une console de mixage, une piste par famille d'instruments (batterie, basse, guitares…)
     if ((o.familles ?? !!this.regie) && !P.familles) P = Object.assign({}, P, { familles: true });
     const gen = ++this._gen; this.P = P; this.INS = this.K.resoudre(P); this.chrono = this.K.chronologie(P);
@@ -947,8 +950,8 @@ class Pupitre {
     this.notesJ = new Map(); const K = this.K, vuesN = new Map();
     for (const x of this.chrono.instances) for (const e of this._evts(x.nom).evts) {
       if (!(this.INS[e.instr].joueur && e.tag)) continue;
-      const cle = 'note|' + K.cleNote(e.instr, e.midi, e.dur / this.K.infoSection(P, x.nom).s16, e.vel);
-      if (!vuesN.has(cle)) vuesN.set(cle, { cle, nom: 'n', groupe: '*', besoin: x.debut + e.t, duree: 0.6, sr: this.sr, P: K.partitionNote(P, e.instr, e.midi, e.dur / K.infoSection(P, x.nom).s16, K.velNote(e.vel)) });
+      const cle = 'note|' + K.cleNote(e.instr, e.midi, e.dur / this.K.infoSection(P, x.nom).s16, e.vel, e.prise);
+      if (!vuesN.has(cle)) vuesN.set(cle, { cle, nom: 'n', groupe: '*', besoin: x.debut + e.t, duree: 0.6, sr: this.sr, P: K.partitionNote(P, e.instr, e.midi, e.dur / K.infoSection(P, x.nom).s16, K.velNote(e.vel), e.prise) });
     }
     for (const [nom, d] of Object.entries(P.sons || {})) vuesN.set('son|' + nom, { cle: 'son|' + nom, nom: 'n', groupe: '*', besoin: 0.5, duree: 0.4, sr: this.sr, P: K.partitionNote(P, d[0], d[1], d[2] ?? 1, d[3] ?? 0.9) });
     this.sonsJ = new Map();
@@ -1113,14 +1116,22 @@ class Pupitre {
   }
   position() { return this.tempsA(performance.now()); }
 
-  _evts(nom) { if (!this._evtsCache.has(nom)) this._evtsCache.set(nom, this.K.evenements(this.P, this.INS, nom)); return this._evtsCache.get(nom); }
+  _evts(nom) {
+    if (!this._evtsCache.has(nom)) {
+      // `prises: n` sur un instrument du joueur : ses coups successifs alternent entre n enregistrements (une caisse claire ne se répète jamais à l'identique)
+      const E = this.K.evenements(this.P, this.INS, nom), rang = {};
+      for (const e of E.evts) { const I = this.INS[e.instr], n = I.joueur && e.tag ? I.prises || 0 : 0; if (n > 1) { rang[e.instr] = (rang[e.instr] ?? -1) + 1; e.prise = rang[e.instr] % n; } }
+      this._evtsCache.set(nom, E);
+    }
+    return this._evtsCache.get(nom);
+  }
 
   /** Notes à jouer, tirées de la partition. filtre(n) reçoit {t, instr, midi, vel, mesure, pas, section, tag, duree}. */
   beatmap(filtre = () => true, cycles = 1) {
     const out = [], n = this.chrono.instances.length * (this.chrono.boucle ? cycles : 1);
     for (let k = 0; k < n; k++) {
       const x = this._instance(k);
-      for (const e of this._evts(x.nom).evts) { const m = { t: x.debut + e.t, instr: e.instr, midi: e.midi, vel: e.vel, mesure: e.mes, pas: e.pas, section: x.nom, tag: e.tag, duree: e.dur, joueur: !!(this.INS[e.instr].joueur && e.tag), cle: this.K.cleNote(e.instr, e.midi, e.dur / this.K.infoSection(this.P, x.nom).s16, e.vel) }; if (filtre(m)) out.push(m); }
+      for (const e of this._evts(x.nom).evts) { const m = { t: x.debut + e.t, instr: e.instr, midi: e.midi, vel: e.vel, mesure: e.mes, pas: e.pas, section: x.nom, tag: e.tag, duree: e.dur, joueur: !!(this.INS[e.instr].joueur && e.tag), cle: this.K.cleNote(e.instr, e.midi, e.dur / this.K.infoSection(this.P, x.nom).s16, e.vel, e.prise) }; if (filtre(m)) out.push(m); }
     }
     return out.sort((a, b) => a.t - b.t);
   }
